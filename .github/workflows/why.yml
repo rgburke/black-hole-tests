@@ -1,0 +1,47 @@
+# Why Safari shows no page on these Macs since 26 December, when it did the day
+# before. By hand, for as long as that is asked.
+name: Why Safari is bare
+
+on:
+  workflow_dispatch:
+    inputs:
+      on:
+        type: choice
+        options: [macos-26, xcode-27, macos-15]
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  why:
+    runs-on: ${{ inputs.on }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - run: mkdir dist && tar -xzf site.tgz -C dist
+      - name: Safari, with nothing driving it
+        if: always()
+        timeout-minutes: 3
+        run: bash why/safari.sh
+      - name: The test of 25 December, when it worked
+        if: always()
+        timeout-minutes: 5
+        run: |
+          sudo safaridriver --enable
+          mkdir "$RUNNER_TEMP/certificate"
+          bash tools/black-hole/certificate.sh "$RUNNER_TEMP/certificate"
+          sudo security authorizationdb write com.apple.trust-settings.admin allow || true
+          sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain "$RUNNER_TEMP/certificate/ca.pem" < /dev/null || true
+          node tools/black-hole/systems-25.mjs --browsers safari --certificate "$RUNNER_TEMP/certificate" --seconds 6
+      - name: Safari's engine, by Playwright
+        if: always()
+        timeout-minutes: 8
+        run: |
+          mkdir "$RUNNER_TEMP/playwright" && cd "$RUNNER_TEMP/playwright" && npm init -y > /dev/null && npm install --ignore-scripts --no-fund --no-audit playwright@1.63.0 && npx playwright install webkit 2>&1 | grep -v '%'
+          cd "$GITHUB_WORKSPACE" && node why/webkit.mjs "$RUNNER_TEMP/playwright" "$RUNNER_TEMP/certificate"
