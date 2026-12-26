@@ -17,11 +17,9 @@ mkdir -p "$RUNNER_TEMP/certificate"
 sudo security authorizationdb write com.apple.trust-settings.admin allow || true
 sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain "$RUNNER_TEMP/certificate/ca.pem" < /dev/null || true
 node why/serve.mjs "$RUNNER_TEMP/certificate" 8443 & served=$!
-sleep 1
-open -a Safari https://localhost:8443/canvases; sleep 10; echo "canvases: $(engines)"; shot safari-canvases
+until curl -sk https://localhost:8443/ > /dev/null; do sleep 0.5; done
+open -a Safari https://localhost:8443/canvases; sleep 12; echo "canvases: $(engines)"; shot safari-canvases
+log show --last 30s --style compact --predicate 'process BEGINSWITH "Safari" AND eventMessage CONTAINS "IOSurface creation failed"' 2>/dev/null | cut -c1-240 | tail -4
 open -a Safari https://localhost:8443/; sleep 15; echo "the site: $(engines)"; shot safari-site
-if [ -d '/Applications/Google Chrome.app' ]; then open -a 'Google Chrome' --args --no-first-run --no-default-browser-check https://localhost:8443/canvases; sleep 12; shot chrome-canvases; pkill -f 'Google Chrome'; fi
 kill $served
-osascript -e 'quit application "Safari"'; sleep 2; pkill -x Safari; pkill -f com.apple.WebKit; sleep 2
-# Any other program with a web view of the system's: Quick Look draws a page by the same engine.
-qlmanage -t -s 800 -o "$RUNNER_TEMP" "$RUNNER_TEMP/words.html" 2>&1 | tail -2; ls -la "$RUNNER_TEMP"/*.html.png 2>/dev/null
+pkill -x Safari; pkill -f com.apple.WebKit; exit 0

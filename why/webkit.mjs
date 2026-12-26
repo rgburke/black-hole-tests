@@ -29,22 +29,25 @@ for (const [name, options, background, seconds] of [
   const context = await browser.newContext({ ...options, ignoreHTTPSErrors: true })
   const page = await context.newPage()
   const faults = []
+  // (caret: 'initial', or Playwright adds a style of its own to the page for each picture, which the policy refuses.)
   page.on('console', (m) => ['error', 'warning'].includes(m.type()) && faults.push(m.text()))
   page.on('pageerror', (e) => faults.push(String(e)))
   await page.goto(origin)
   const began = Date.now()
-  const shoot = async () => (await page.screenshot()).toString('base64')
+  const shoot = async () => (await page.screenshot({ caret: 'initial' })).toString('base64')
   if (options.javaScriptEnabled !== false) {
     await page.waitForFunction(() => { const c = document.querySelector('.aurora--webgl .aurora__canvas'); return c && `${c.width}x${c.height}` !== '300x150' }, null, { timeout: 30_000 }).catch(() => faults.push('nothing drawn'))
     console.log(`${name}: draws after ${Date.now() - began} ms, on ${await page.evaluate(() => { const gl = document.createElement('canvas').getContext('webgl2'); return `${gl?.getParameter(gl.RENDERER)}, less motion ${matchMedia('(prefers-reduced-motion: reduce)').matches}` })}`)
     await page.waitForTimeout(seconds * 1000)
     const frames = await page.evaluate(() => new Promise((done) => { let n = 0; const from = performance.now(); const f = () => (performance.now() - from > 3000 ? done((n / 3).toFixed(0)) : (n++, requestAnimationFrame(f))); f() }))
+    console.log(`${name}: ${faults.length} complaints before any picture is taken`)
     faults.push(...(await looks({ ask: (what, given = '') => page.evaluate(`(${what})(${given})`), shoot }, background)))
     console.log(`${name}: ${frames} frames a second`)
   }
   if (faults.length) failed = true
   console.log(`${faults.length ? 'FAIL' : 'OK'}: ${name}${faults.map((f) => `\n    ${f}`).join('').slice(0, 1500)}`)
-  const jpeg = (await page.screenshot({ type: 'jpeg', quality: 60, scale: 'css' })).toString('base64').match(/.{1,8000}/g)
+  await page.waitForTimeout(3000)
+  const jpeg = (await page.screenshot({ type: 'jpeg', quality: 60, scale: 'css', caret: 'initial' })).toString('base64').match(/.{1,8000}/g)
   for (const [i, part] of jpeg.entries()) console.log(`PICTURE webkit-${name} ${i + 1}/${jpeg.length} ${part}`)
   await context.close()
 }

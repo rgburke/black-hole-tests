@@ -29,14 +29,6 @@ jobs:
         if: always()
         timeout-minutes: 5
         run: bash why/safari.sh
-      - name: The test of 25 December, when it worked
-        if: always()
-        timeout-minutes: 5
-        run: |
-          sudo safaridriver --enable
-          sudo security authorizationdb write com.apple.trust-settings.admin allow || true
-          sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain "$RUNNER_TEMP/certificate/ca.pem" < /dev/null || true
-          node tools/black-hole/systems-25.mjs --browsers safari --certificate "$RUNNER_TEMP/certificate" --seconds 6
       - name: Safari's engine, by Playwright
         if: always()
         timeout-minutes: 8
