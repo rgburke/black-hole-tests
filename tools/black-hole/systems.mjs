@@ -976,7 +976,10 @@ async function phone(version, model) {
         without = which === 'hole' ? '' : 'scripts'
         console.log(`${name}, ${what}, from ${age().toFixed(0)} s: ${JSON.stringify(probe)}`)
         software = SOFTWARE.test(probe?.renderer)
-        for (const [from, to] of [[first, second], [second, last]]) {
+        // (A Mac with too much to do may take longer to start the phone than the first of these: they are all as much later then.)
+        const late = Math.max(0, Math.ceil(age()) - first)
+        if (late) console.log(`${name}, ${what}: ready ${late} s late, so opened as much later`)
+        for (const [from, to] of [[first + late, second + late], [second + late, last + late]]) {
           await comes(from)
           await visit(itsOwn, '/')
           await comes(to)
