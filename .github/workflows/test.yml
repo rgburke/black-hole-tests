@@ -9,7 +9,7 @@ on:
       machines:
         description: Which machines
         type: choice
-        options: [mac, mac-27, mac-15, iphone, iphone-18, iphone-27, iphone-27-aged, windows, all]
+        options: [mac, mac-webkit, mac-27, mac-15, iphone, iphone-18, ipad, iphone-27, iphone-27-aged, windows, all]
         required: true
       live:
         description: Look at the live site as well
@@ -82,7 +82,18 @@ jobs:
           sudo security authorizationdb write com.apple.trust-settings.admin allow || true
           sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain "$RUNNER_TEMP/certificate/ca.pem" < /dev/null || true
 
+      # (No part of the site: it goes on this machine, which is thrown away. Its
+      # scripts don't run; the second command is what fetches the browser.)
+      - name: Look, in Safari's engine
+        if: matrix.engine
+        run: |
+          mkdir "$RUNNER_TEMP/playwright" && cd "$RUNNER_TEMP/playwright" && npm init -y > /dev/null
+          npm install --ignore-scripts --no-fund --no-audit playwright@1.63.0
+          npx playwright install webkit 2>&1 | grep -v '%'
+          cd "$GITHUB_WORKSPACE" && node tools/black-hole/webkit.mjs "$RUNNER_TEMP/playwright" "$CERTIFICATE"
+
       - name: Look
+        if: ${{ !matrix.engine }}
         shell: bash
         run: node tools/black-hole/systems.mjs --browsers "$BROWSERS" --certificate "${CERTIFICATE:-}" --also "$ALSO" $MORE
         env:

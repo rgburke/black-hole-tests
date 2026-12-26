@@ -29,9 +29,3 @@ jobs:
         if: always()
         timeout-minutes: 5
         run: bash why/safari.sh
-      - name: Safari's engine, by Playwright
-        if: always()
-        timeout-minutes: 8
-        run: |
-          mkdir -p "$RUNNER_TEMP/playwright" && cd "$RUNNER_TEMP/playwright" && npm init -y > /dev/null && npm install --ignore-scripts --no-fund --no-audit playwright@1.63.0 && npx playwright install webkit 2>&1 | grep -v '%'
-          cd "$GITHUB_WORKSPACE" && node why/webkit.mjs "$RUNNER_TEMP/playwright" "$RUNNER_TEMP/certificate"
