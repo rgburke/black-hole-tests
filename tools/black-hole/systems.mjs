@@ -217,7 +217,7 @@ const answer = (request, response) => {
   if (url.pathname === '/probe') return send('text/html', `<!doctype html><title>probe</title><script>
     const gl = document.createElement('canvas').getContext('webgl2'), info = gl?.getExtension('WEBGL_debug_renderer_info')
     new Image().src = '/heard?' + encodeURIComponent(JSON.stringify({ visit: location.search, renderer: gl ? String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER)) : '', float: Boolean(gl?.getExtension('EXT_color_buffer_float')), screen: [screen.width, screen.height, devicePixelRatio, innerWidth, innerHeight].join(' '), reduced: matchMedia('(prefers-reduced-motion: reduce)').matches, agent: navigator.userAgent }))</script>`)
-  if (url.pathname === '/words') return send('text/html', '<!doctype html><title>words</title><meta name="viewport" content="width=device-width, initial-scale=1"><body bgcolor="black"><p style="color: white; font: bold 24vw sans-serif; margin: 0">Words')
+  if (url.pathname === '/words') return send('text/html', '<!doctype html><title>words</title><meta name="viewport" content="width=device-width, initial-scale=1"><body bgcolor="black"><p style="color: white; font: bold 24vw sans-serif; margin: 0">Words<canvas style="position: absolute; left: 0; top: 34vw; width: 100vw; height: 16vw"></canvas><script>const c = document.querySelector("canvas").getContext("2d"); c.fillStyle = "white"; c.fillRect(0, 0, 999, 999)</script>')
   if (url.pathname === '/blank') return send('text/html', `<!doctype html><title>blank</title><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><body bgcolor="black">${url.search ? `<script>(${mark})(true); new Image().src = '/heard?' + encodeURIComponent(JSON.stringify({ visit: location.search, size: [innerWidth, innerHeight] }))</script>` : ''}`)
   if (url.pathname === '/shot.png') return send('image/png', shrunk)
   if (url.pathname === '/shrink') return send('text/html', `<!doctype html><title>shrink</title><script>
@@ -509,33 +509,31 @@ const trusted = () => {
 }
 
 /**
- * Whether a picture of the plainest page there is has its words in it. Safari's,
- * on one of GitHub's Macs, had no page's words, nor anything else but flat colours:
- * nothing can be told of a page from such pictures.
+ * What a picture of the plainest page there is leaves out: its words, or a canvas
+ * that is only white; if either, nothing can be told of the site from this browser.
+ * Safari's leaves out both on some of GitHub's Macs, on some days, and the canvas
+ * alone on others: its log says "IOSurface creation failed", with a driver or
+ * without (github.com/actions/runner-images/issues/15474).
  */
-async function sees(b) {
+async function unseen(b) {
   await b.go(`${origin}/words`)
   await wait(1000)
-  const { light } = pixels(await b.shoot())
-  return light.filter((one) => one > 0.5).length > 0.01 * light.length
-}
-
-/** What a Mac's own log has against Safari since then. */
-function complaints(since) {
-  try {
-    const said = execFileSync('log', ['show', '--start', new Date(since).toISOString().slice(0, 19).replace('T', ' ') + '+0000', '--style', 'compact', '--predicate', '(process == "Safari" OR process BEGINSWITH "com.apple.WebKit" OR process == "WindowServer" OR sender == "Sandbox") AND (messageType == error OR messageType == fault)'], { encoding: 'utf8', maxBuffer: 1e8, timeout: 60_000, stdio: ['ignore', 'pipe', 'ignore'] })
-    // (Each kind of line once, with how often it came.)
-    const kinds = Map.groupBy(said.split('\n').slice(1).filter(Boolean), (line) => line.slice(24).replace(/0x[0-9a-f]+|\d+/g, 'N').slice(0, 160))
-    for (const [, lines] of [...kinds].toSorted(([, a], [, b]) => b.length - a.length).slice(0, 45)) console.log(`  the Mac's log, ${lines.length} times: ${lines[0].slice(0, 300)}`)
-  } catch (error) {
-    console.log(`  the Mac's log can't be read: ${error.message.slice(0, 200)}`)
+  const { width, height, light } = pixels(await b.shoot())
+  let words = 0
+  let canvas = 0
+  for (let y = 0; y < height; y++) {
+    const lit = light.subarray(y * width, (y + 1) * width).filter((one) => one > 0.5).length
+    if (lit > 0.9 * width) canvas++
+    else words += lit
   }
+  return words < 0.01 * light.length ? 'the words' : canvas < 0.05 * width ? 'a plain white canvas' : null
 }
 
 /** Everything that is looked at in a browser. False if it has no WebGL to look at. */
 async function look(name, b, plain) {
-  if (b.ask && !(await sees(b))) {
-    fails(`${name}: its pictures leave out the words of any page, so nothing can be told from them. Run it again`)
+  const gone = b.ask && (await unseen(b))
+  if (gone) {
+    fails(`${name}: it leaves out ${gone} of the plainest page, so nothing can be told of the site from it. Run it again another day`)
     console.log(`WRONG: ${wrong.at(-1)}`)
     picture(`${name}-words`.replaceAll(/\W+/g, '-'), process.platform === 'darwin' ? await b.picture() : await shrink(b, await b.picture()))
     if (process.platform === 'darwin') {
@@ -546,6 +544,8 @@ async function look(name, b, plain) {
       } catch (error) {
         console.log(`  its screen can't be seen: ${error.message}`)
       }
+      const log = execFileSync('sh', ['-c', 'log show --last 1m --style compact --predicate \'eventMessage CONTAINS "IOSurface creation failed"\' 2>&1 | tail -3'], { encoding: 'utf8', timeout: 60_000 })
+      console.log(`  its log: ${log.trim().slice(0, 700)}`)
     }
     return true
   }
@@ -752,21 +752,6 @@ async function drive(which, plain) {
       b = await open(driver, port, { browserName: name, ...options(flags) })
       console.log(`\n== ${which} ${b.capabilities.browserVersion}, ${process.platform} ${process.arch}${flags.length ? `, with ${JSON.stringify(flags)}` : ''}`)
       if (b.safe) await b.size(WIDTH, HEIGHT)
-      if (which === 'safari') {
-        // (On 26 December GitHub's Macs refused it the memory that it draws any page into, its own drawing process not
-        // running. Waiting, another size, and a new window didn't help; this has it use that process, or not.)
-        const began = Date.now()
-        for (const use of ['true', 'false']) {
-          if (await sees(b)) break
-          if (use === 'true') complaints(began)
-          console.log(`safari shows no page's words; its processes: ${execFileSync('sh', ['-c', 'ps -Ao comm= | grep -o "com.apple.WebKit[A-Za-z.]*$" | sort | uniq -c | tr -s " " | tr "\\n" ","'], { encoding: 'utf8' })}`)
-          await b.close()
-          execFileSync('sh', ['-c', `pkill -x Safari; pkill -f com.apple.WebKit; defaults write -g WebKitDebugUseGPUProcessForDOMRenderingEnabled -bool ${use}; sleep 5`])
-          b = await open(driver, port, { browserName: name, ...options(flags) })
-          await b.size(WIDTH, HEIGHT)
-          console.log(`another opened, its drawing process ${use === 'true' ? 'asked for' : 'declined'}: ${(await sees(b)) ? 'it shows them' : 'still none'}`)
-        }
-      }
       const ran = await look(which, b, plain)
       if (gpu && !plain) {
         await b.go(gpu)
