@@ -520,6 +520,41 @@ async function sees(b) {
   return light.filter((one) => one > 0.5).length > 0.01 * light.length
 }
 
+/**
+ * A Mac's Safari that draws no page's words, brought round if it can be: what
+ * was done, and whether it helped, goes in the log. Gives whether it draws them.
+ */
+async function broughtRound(b) {
+  const did = async (what, how) => {
+    try {
+      await how()
+      const well = await sees(b)
+      console.log(`safari shows no page's words; ${what}: ${well ? 'it does now' : 'still none'}`)
+      return well
+    } catch (error) {
+      console.log(`safari shows no page's words; ${what}: ${error.message}`)
+      return false
+    }
+  }
+  return (
+    (await did('left for 15 seconds', () => wait(15_000))) ||
+    (await did('its window made another size', () => b.size(WIDTH - 200, HEIGHT - 100).then(() => b.size(WIDTH, HEIGHT)))) ||
+    (await did('put away and brought back', () => b.hide(3000))) ||
+    (await did('its GPU process ended', () => (execFileSync('pkill', ['-f', 'com.apple.WebKit.GPU']), wait(3000))))
+  )
+}
+/** What a Mac's own log has against Safari since then. */
+function complaints(since) {
+  try {
+    const said = execFileSync('log', ['show', '--start', new Date(since).toISOString().slice(0, 19).replace('T', ' ') + '+0000', '--style', 'compact', '--predicate', '(process == "Safari" OR process BEGINSWITH "com.apple.WebKit" OR process == "WindowServer" OR sender == "Sandbox") AND (messageType == error OR messageType == fault)'], { encoding: 'utf8', maxBuffer: 1e8, timeout: 60_000, stdio: ['ignore', 'pipe', 'ignore'] })
+    // (Each kind of line once, with how often it came.)
+    const kinds = Map.groupBy(said.split('\n').slice(1).filter(Boolean), (line) => line.slice(24).replace(/0x[0-9a-f]+|\d+/g, 'N').slice(0, 160))
+    for (const [, lines] of [...kinds].toSorted(([, a], [, b]) => b.length - a.length).slice(0, 45)) console.log(`  the Mac's log, ${lines.length} times: ${lines[0].slice(0, 300)}`)
+  } catch (error) {
+    console.log(`  the Mac's log can't be read: ${error.message.slice(0, 200)}`)
+  }
+}
+
 /** Everything that is looked at in a browser. False if it has no WebGL to look at. */
 async function look(name, b, plain) {
   if (b.ask && !(await sees(b))) {
@@ -678,11 +713,15 @@ async function open(driver, port, wants) {
         await wait(1500)
         if (await this.ask(() => window.seen.hid)) return ''
         // (Safari may open one behind it.)
+        await this.hide(ms)
+        return ', put away and brought back'
+      },
+      /** The window put away, for that long. */
+      async hide(ms) {
         const { x, y, width, height } = await ask('GET', `${it}/window/rect`)
         await ask('POST', `${it}/window/minimize`, {})
         await wait(ms)
         await ask('POST', `${it}/window/rect`, { x, y, width, height })
-        return ', put away and brought back'
       },
       /** Draws the page that way by the background, and says whether the hole turned with it. */
       async drag(name, x, y) {
@@ -736,6 +775,17 @@ async function drive(which, plain) {
       b = await open(driver, port, { browserName: name, ...options(flags) })
       console.log(`\n== ${which} ${b.capabilities.browserVersion}, ${process.platform} ${process.arch}${flags.length ? `, with ${JSON.stringify(flags)}` : ''}`)
       if (b.safe) await b.size(WIDTH, HEIGHT)
+      if (which === 'safari') {
+        const began = Date.now()
+        for (let i = 0; i < 2 && !(await sees(b)) && !(await broughtRound(b)); i++) {
+          if (!i) complaints(began)
+          await b.close()
+          execFileSync('sh', ['-c', 'pkill -x Safari; pkill -f com.apple.WebKit; sleep 10'])
+          b = await open(driver, port, { browserName: name, ...options(flags) })
+          console.log('safari shows no page\'s words; another opened')
+          await b.size(WIDTH, HEIGHT)
+        }
+      }
       const ran = await look(which, b, plain)
       if (gpu && !plain) {
         await b.go(gpu)
