@@ -1,0 +1,14 @@
+{
+  "directives": [
+    "default-src 'none'",
+    "script-src 'self'",
+    "style-src 'self'",
+    "img-src 'self'",
+    "font-src 'self'",
+    "connect-src 'none'",
+    "form-action 'none'",
+    "base-uri 'none'",
+    "upgrade-insecure-requests"
+  ],
+  "headerOnly": ["frame-ancestors 'none'"]
+}

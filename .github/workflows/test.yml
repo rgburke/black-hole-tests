@@ -1,0 +1,91 @@
+# The site, as built, in real browsers on Macs, iPhone and iPad simulators and
+# Windows. By hand only, one group of machines.json at a time, or all of them.
+# It is given no secret, and can change nothing.
+name: Real systems
+
+on:
+  workflow_dispatch:
+    inputs:
+      machines:
+        description: Which machines
+        type: choice
+        options: [mac, mac-27, iphone, iphone-18, iphone-27, iphone-27-aged, windows, all]
+        required: true
+      live:
+        description: Look at the live site as well
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  pick:
+    name: Pick the machines, and check the build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      machines: ${{ steps.pick.outputs.machines }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: The build is what it is said to be
+        run: mkdir dist && tar -xzf site.tgz -C dist && cd dist && sha256sum -c ../site.sha256
+
+      - name: Pick
+        id: pick
+        run: echo "machines=$(jq -c --arg group "$MACHINES" 'map(select($group == "all" or .group == $group))' machines.json)" >> "$GITHUB_OUTPUT"
+        env:
+          MACHINES: ${{ inputs.machines }}
+
+  look:
+    name: ${{ matrix.on }} - ${{ matrix.browsers }} ${{ matrix.more }} ${{ matrix.again }}
+    needs: pick
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: ${{ matrix.minutes }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.pick.outputs.machines) }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: Unpack the site
+        shell: bash
+        run: mkdir dist && tar -xzf site.tgz -C dist
+
+      # (Safari takes every address the page has to https, this machine's own too,
+      # so it needs a certificate that it trusts to be shown the page as built. The
+      # machine is thrown away afterwards.)
+      - name: Let Safari be driven, and trust this machine's own site
+        if: runner.os == 'macOS'
+        timeout-minutes: 1
+        continue-on-error: true
+        run: |
+          sudo safaridriver --enable
+          mkdir "$RUNNER_TEMP/certificate"
+          bash tools/black-hole/certificate.sh "$RUNNER_TEMP/certificate"
+          echo "CERTIFICATE=$RUNNER_TEMP/certificate" >> "$GITHUB_ENV"
+          # (Without the first, macOS asks someone at the screen whether to; and
+          # macOS 27 refuses it. Then Safari has only the live site to look at.)
+          sudo security authorizationdb write com.apple.trust-settings.admin allow || true
+          sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain "$RUNNER_TEMP/certificate/ca.pem" < /dev/null || true
+
+      - name: Look
+        shell: bash
+        run: node tools/black-hole/systems.mjs --browsers "$BROWSERS" --certificate "${CERTIFICATE:-}" --also "$ALSO" $MORE
+        env:
+          BROWSERS: ${{ matrix.browsers }}
+          MORE: ${{ matrix.more }}
+          ALSO: ${{ inputs.live && 'https://richard-burke.com' || '' }}
