@@ -1,7 +1,7 @@
 /**
  * The black hole in the browsers people have, on the systems they have them on:
  * GitHub's Macs, their iPhone and iPad simulators, and its Windows machines
- * (.github/workflows/systems.yml), or any other with the browsers' drivers. In
+ * (in the public repository black-hole-tests), or any other with their drivers. In
  * each it opens the page
  *
  * - as it is built, under the policy CloudFront sends, which should show the
@@ -23,13 +23,13 @@
  * "plain firefox" is only the first of those visits, and --only built,drawn,hobbled,used
  * only those named. --again 6 makes that many more, of a quarter of a minute, for
  * what goes wrong only now and then. --only aged is for a phone, and is asked for
- * by name: the hole and the site's other page, each on the phone as new and at the
- * same ages, to tell the phone's own faults from the page's, in the order that
- * --pages gives them, as a phone is busiest when new. Safari takes every address the page has to
- * https, the machine's own too, so to see the page as it is built it needs
- * --certificate, a folder with one that it trusts, for localhost: cert.pem,
- * key.pem and the ca.pem that vouches for them. --also names a site to open as it
- * is, besides: https://richard-burke.com.
+ * by name: the page with its hole and the page without its script, each on the
+ * phone as new and at the same ages, to tell the phone's own faults from the
+ * hole's, in the order that --order gives them, as a phone is busiest when new.
+ * Safari takes every address the page has to https, the machine's own too, so to
+ * see the page as it is built it needs --certificate, a folder with one that it
+ * trusts, for localhost: cert.pem, key.pem and the ca.pem that vouches for them.
+ * --also names a site to open as it is, besides: https://richard-burke.com.
  *
  * No package: it speaks WebDriver to each browser's own driver, and a watched
  * page has a script put in before its own, which tells the server what it sees by
@@ -46,13 +46,10 @@ import { extname, join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { lessSky, looks, pixels } from '../../scripts/look.mjs'
 
-const given = { browsers: 'chrome', seconds: '30', size: '1600x900', scale: '', dist: 'dist', certificate: '', also: '', only: '', again: '0', ages: '100,157,207', pages: '/black-hole,/' }
+const given = { browsers: 'chrome', seconds: '30', size: '1600x900', scale: '', dist: 'dist', certificate: '', also: '', only: '', again: '0', ages: '100,157,207', order: 'hole,none' }
 for (let i = 2; i < process.argv.length; i += 2) given[process.argv[i].slice(2)] = process.argv[i + 1]
 const SECONDS = Number(given.seconds)
 const [WIDTH, HEIGHT] = given.size.split('x').map(Number)
-/** The page with the hole on it, and the other. */
-const HOLE = '/black-hole'
-const OTHER = '/'
 const { directives, headerOnly } = JSON.parse(readFileSync('csp.json', 'utf8'))
 const SOFTWARE = /swiftshader|llvmpipe|softpipe|basic render|warp/i
 const TYPES = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.ico': 'image/x-icon' }
@@ -369,7 +366,7 @@ async function untouched(name, b, site, probe) {
   missing.length = 0
   await b.said()
   const began = Date.now()
-  await b.go(site + HOLE)
+  await b.go(site)
   await comesTo(b, should, 45_000)
   const took = Date.now() - began
   // (It may yet think better of it.)
@@ -387,7 +384,7 @@ async function untouched(name, b, site, probe) {
 async function drawn(name, b, slow) {
   for (const label of ['first visit', 'second visit']) {
     losing = false
-    await visit(b, HOLE, '#stats')
+    await visit(b, '/', '#stats')
     const h = await until((x) => x.first || x.errors.length || x.stats.startsWith('not drawn'), 45_000 * slow)
     if (!h?.first) {
       say(`${name}, ${label}`, h)
@@ -417,33 +414,21 @@ async function drawn(name, b, slow) {
   losing = false
 }
 
-/** Opened over and over, the site's other page every third time to compare it with. */
+/** Opened over and over. */
 async function again(name, b) {
   for (let i = 1; i <= Number(given.again); i++) {
-    const path = i % 3 ? HOLE : OTHER
-    await visit(b, path)
+    await visit(b, '/')
     await wait(16_000)
-    console.log(`${name}, again, ${path}: ${heard?.drawing ? 'draws' : fails(`${name}, again, ${path}: not drawn`)}, after ${heard?.at} ms; ${heard?.second.map(([n]) => n).join(' ')} frames a second; contexts lost ${heard?.lost}${b.memory ? `; ${b.memory()}` : ''}`)
-    if (path === HOLE) reloaded(`${name}, again`)
+    console.log(`${name}, again: ${heard?.drawing ? 'draws' : fails(`${name}, again: not drawn`)}, after ${heard?.at} ms; ${heard?.second.map(([n]) => n).join(' ')} frames a second; contexts lost ${heard?.lost}${b.memory ? `; ${b.memory()}` : ''}`)
+    reloaded(`${name}, again`)
   }
-}
-
-/** The site's other page: is its background drawn? */
-async function other(name, b) {
-  await visit(b, OTHER)
-  const h = await until((x) => x.drawing, 60_000)
-  await wait(2000)
-  // (On a CPU it may refuse to draw, and leave it to the aurora's layers.)
-  if (!heard?.drawing && !software) fails(`${name}, ${OTHER}: not drawn`)
-  for (const error of heard?.errors ?? []) fails(`${name}, ${OTHER}: ${error}`)
-  console.log(`${name}, ${OTHER}: ${heard?.drawing ? 'draws' : software ? 'not drawn, as it may not be on a CPU' : 'NOT DRAWN'}, after ${h?.at} ms`)
 }
 
 /** Without what it needs: do its words still stand, over whatever it has left? (That it says so in the console is as it should be.) */
 async function hobbled(name, b) {
   for (const [what, background] of [['WebGL 2', 'aurora'], ['a shader', 'aurora'], ['scripts', 'stars']]) {
     without = what
-    await visit(b, HOLE)
+    await visit(b, '/')
     const should = background === 'aurora' ? 'the layers' : 'no background yet'
     await comesTo(b, should, 20_000)
     await wait(1500)
@@ -459,7 +444,7 @@ async function hobbled(name, b) {
 
 /** In use: after each thing done to it, is the hole there, and the words, and nothing said? */
 async function used(name, b, slow) {
-  await visit(b, HOLE)
+  await visit(b, '/')
   await comesTo(b, 'the hole', 45_000 * slow)
   await wait(2000)
   const after = async (what, how) => {
@@ -557,7 +542,6 @@ async function look(name, b, plain) {
     software = SOFTWARE.test(probe.renderer)
     const slow = software ? 4 : 1
     await part('drawn', () => drawn(name, b, slow))
-    await part('drawn', () => other(name, b))
     await part('again', () => again(name, b))
     quick = software
     if (b.ask) {
@@ -874,15 +858,16 @@ async function phone(version, model) {
   }
 
   /**
-   * The hole as the phone ages, and then, on the same phone as new, the site's
-   * other page at the same ages, or the other way round (--pages): each opened
-   * twice. What befalls both is the phone's doing, or the Mac's, whose own state
-   * is noted every five seconds.
+   * The page as the phone ages, and then, on the same phone as new, the page
+   * without its script at the same ages, or the other way round (--order): each
+   * opened twice. What befalls both is the phone's doing, or the Mac's, whose own
+   * state is noted every five seconds.
    */
   async function aged() {
     const [first, second, last] = given.ages.split(',').map(Number)
     const comes = (then) => wait(Math.max(0, 1000 * (then - age())))
-    for (const [turn, path] of given.pages.split(',').entries()) {
+    for (const [turn, which] of given.order.split(',').entries()) {
+      const what = which === 'hole' ? 'with the hole' : 'without its script'
       if (turn) {
         listening.kill()
         run('shutdown', udid)
@@ -900,21 +885,23 @@ async function phone(version, model) {
       try {
         await visit(itsOwn, '/probe')
         const probe = await until(() => true, 60_000)
-        console.log(`${name}, ${path}, from ${age().toFixed(0)} s: ${JSON.stringify(probe)}`)
+        without = which === 'hole' ? '' : 'scripts'
+        console.log(`${name}, ${what}, from ${age().toFixed(0)} s: ${JSON.stringify(probe)}`)
         software = SOFTWARE.test(probe?.renderer)
         for (const [from, to] of [[first, second], [second, last]]) {
           await comes(from)
-          await visit(itsOwn, path)
+          await visit(itsOwn, '/')
           await comes(to)
           const said = asked.filter(([, one]) => one === '/heard').map(([when]) => age(when))
           const silent = [...said, to].map((when, i) => [when - (said[i - 1] ?? from), when]).toSorted(([a], [b]) => b - a)[0]
-          console.log(`${name}, ${path}, opened at ${from} s: loaded ${loads} times: ${tabs(age)}; ${heard?.drawing ? 'draws' : 'NOT DRAWN'}, ${heard?.shown}; silent for ${silent?.[0].toFixed(1)} s at most, until ${silent?.[1].toFixed(1)}\n  ${heard?.second.map(([n]) => n).join(' ')} frames a second, worst gap ${Math.max(0, ...(heard?.second ?? []).map(([, gap]) => gap))} ms; contexts lost ${heard?.lost}; ${heard?.errors.join('; ')}\n  ${itself.memory()}`)
-          if (loads !== 1) fails(`${name}, ${path}, opened at ${from} s: loaded ${loads} times`)
-          if (!heard?.drawing) fails(`${name}, ${path}, opened at ${from} s: not drawn`)
+          console.log(`${name}, ${what}, opened at ${from} s: loaded ${loads} times: ${tabs(age)}; ${heard?.drawing ? 'draws' : 'NOT DRAWN'}, ${heard?.shown}; silent for ${silent?.[0].toFixed(1)} s at most, until ${silent?.[1].toFixed(1)}\n  ${heard?.second.map(([n]) => n).join(' ')} frames a second, worst gap ${Math.max(0, ...(heard?.second ?? []).map(([, gap]) => gap))} ms; contexts lost ${heard?.lost}; ${heard?.errors.join('; ')}\n  ${itself.memory()}`)
+          if (loads !== 1) fails(`${name}, ${what}, opened at ${from} s: loaded ${loads} times`)
+          if (Boolean(heard?.drawing) !== (which === 'hole')) fails(`${name}, ${what}, opened at ${from} s: ${heard?.drawing ? '' : 'not '}drawn`)
           run('io', udid, 'screenshot', '--type=png', join(tmpdir(), 'picture.png'))
-          picture(`${name}-${path}-${from}s`.replaceAll(/\W+/g, '-'), smaller('', 'png'))
+          picture(`${name}-${what}-${from}s`.replaceAll(/\W+/g, '-'), smaller('', 'png'))
         }
       } finally {
+        without = ''
         clearInterval(note)
         for (const line of noted) console.log(`  the Mac ${line}`)
         aftermath()
@@ -922,7 +909,7 @@ async function phone(version, model) {
     }
     // (While it is there: a finger, which finds out whether this Xcode has a Simulator.)
     const corner = await starts().catch((error) => console.log(`where the page starts couldn't be found: ${error.message}`))
-    await visit(itsOwn, HOLE)
+    await visit(itsOwn, '/')
     await until((x) => x.first, 45_000)
     await touched(name, itsOwn, corner).catch((error) => console.log(`${name}, touched: couldn't be tried: ${error.message}`))
     for (const [label, image] of pictures.splice(0)) picture(label, image)
@@ -931,7 +918,7 @@ async function phone(version, model) {
 
   /** Left for another app, for longer than the ten seconds after which it lets go of what memory it can, and come back to. */
   async function left(label, it) {
-    await visit(it, HOLE)
+    await visit(it, '/')
     await until((x) => x.first, 45_000)
     await wait(5000)
     pictures.push([`${label}-before-it-is-left`, await it.picture()])
