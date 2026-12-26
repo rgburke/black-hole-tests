@@ -27,15 +27,13 @@ jobs:
       - run: mkdir dist && tar -xzf site.tgz -C dist
       - name: Safari, with nothing driving it
         if: always()
-        timeout-minutes: 3
+        timeout-minutes: 5
         run: bash why/safari.sh
       - name: The test of 25 December, when it worked
         if: always()
         timeout-minutes: 5
         run: |
           sudo safaridriver --enable
-          mkdir "$RUNNER_TEMP/certificate"
-          bash tools/black-hole/certificate.sh "$RUNNER_TEMP/certificate"
           sudo security authorizationdb write com.apple.trust-settings.admin allow || true
           sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain "$RUNNER_TEMP/certificate/ca.pem" < /dev/null || true
           node tools/black-hole/systems-25.mjs --browsers safari --certificate "$RUNNER_TEMP/certificate" --seconds 6
@@ -43,5 +41,5 @@ jobs:
         if: always()
         timeout-minutes: 8
         run: |
-          mkdir "$RUNNER_TEMP/playwright" && cd "$RUNNER_TEMP/playwright" && npm init -y > /dev/null && npm install --ignore-scripts --no-fund --no-audit playwright@1.63.0 && npx playwright install webkit 2>&1 | grep -v '%'
+          mkdir -p "$RUNNER_TEMP/playwright" && cd "$RUNNER_TEMP/playwright" && npm init -y > /dev/null && npm install --ignore-scripts --no-fund --no-audit playwright@1.63.0 && npx playwright install webkit 2>&1 | grep -v '%'
           cd "$GITHUB_WORKSPACE" && node why/webkit.mjs "$RUNNER_TEMP/playwright" "$RUNNER_TEMP/certificate"
