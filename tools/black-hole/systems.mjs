@@ -39,7 +39,7 @@
 /* oxlint-disable no-await-in-loop -- a page at a time, and a poll at a time, on purpose */
 import { execFile, execFileSync, spawn } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
-import { createServer } from 'node:http'
+import { createServer, request } from 'node:http'
 import { createServer as createSafeServer } from 'node:https'
 import { homedir, tmpdir } from 'node:os'
 import { extname, join } from 'node:path'
@@ -217,6 +217,7 @@ const answer = (request, response) => {
   if (url.pathname === '/probe') return send('text/html', `<!doctype html><title>probe</title><script>
     const gl = document.createElement('canvas').getContext('webgl2'), info = gl?.getExtension('WEBGL_debug_renderer_info')
     new Image().src = '/heard?' + encodeURIComponent(JSON.stringify({ visit: location.search, renderer: gl ? String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER)) : '', float: Boolean(gl?.getExtension('EXT_color_buffer_float')), screen: [screen.width, screen.height, devicePixelRatio, innerWidth, innerHeight].join(' '), reduced: matchMedia('(prefers-reduced-motion: reduce)').matches, agent: navigator.userAgent }))</script>`)
+  if (url.pathname === '/words') return send('text/html', '<!doctype html><title>words</title><meta name="viewport" content="width=device-width, initial-scale=1"><body bgcolor="black"><p style="color: white; font: bold 24vw sans-serif; margin: 0">Words')
   if (url.pathname === '/blank') return send('text/html', `<!doctype html><title>blank</title><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><body bgcolor="black">${url.search ? `<script>(${mark})(true); new Image().src = '/heard?' + encodeURIComponent(JSON.stringify({ visit: location.search, size: [innerWidth, innerHeight] }))</script>` : ''}`)
   if (url.pathname === '/shot.png') return send('image/png', shrunk)
   if (url.pathname === '/shrink') return send('text/html', `<!doctype html><title>shrink</title><script>
@@ -507,8 +508,35 @@ const trusted = () => {
   }
 }
 
+/**
+ * Whether a picture of the plainest page there is has its words in it. Safari's,
+ * on one of GitHub's Macs, had no page's words, nor anything else but flat colours:
+ * nothing can be told of a page from such pictures.
+ */
+async function sees(b) {
+  await b.go(`${origin}/words`)
+  await wait(1000)
+  const { light } = pixels(await b.shoot())
+  return light.filter((one) => one > 0.5).length > 0.01 * light.length
+}
+
 /** Everything that is looked at in a browser. False if it has no WebGL to look at. */
 async function look(name, b, plain) {
+  if (b.ask && !(await sees(b))) {
+    fails(`${name}: its pictures leave out the words of any page, so nothing can be told from them. Run it again`)
+    console.log(`WRONG: ${wrong.at(-1)}`)
+    picture(`${name}-words`.replaceAll(/\W+/g, '-'), process.platform === 'darwin' ? await b.picture() : await shrink(b, await b.picture()))
+    if (process.platform === 'darwin') {
+      // (And what is on the Mac's own screen, by another hand.)
+      try {
+        execFileSync('screencapture', ['-x', '-t', 'png', join(tmpdir(), 'picture.png')], { timeout: 20_000 })
+        picture('the-screen', smaller('', 'png'))
+      } catch (error) {
+        console.log(`  its screen can't be seen: ${error.message}`)
+      }
+    }
+    return true
+  }
   await visit(b, '/probe')
   const probe = await until(() => true, 30_000)
   console.log(`${name}: ${JSON.stringify(probe)}`)
@@ -581,6 +609,17 @@ const BROWSERS = {
   webkit: { driver: 'WebKitWebDriver', port: '--port=', name: 'MiniBrowser', options: () => ({ acceptInsecureCerts: true, 'webkitgtk:browserOptions': { binary: process.env.WEBKIT, args: ['--automation'] } }), tries: [[]] },
 }
 
+/** Asks a driver, over a connection made for it: fetch keeps one, and a request sent just as Safari's driver closes it is lost. */
+const told = (port, method, path, body) =>
+  new Promise((done, lost) => {
+    const headers = body ? { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) } : {}
+    const asking = request({ host: 'localhost', port, method, path, headers, agent: false, signal: AbortSignal.timeout(120_000) }, (response) => {
+      const parts = []
+      response.on('data', (part) => parts.push(part)).on('error', lost).on('end', () => done(Buffer.concat(parts).toString()))
+    })
+    asking.on('error', lost).end(body)
+  })
+
 /** (Each run has its own ports, so that two can go on at once.) */
 let at = 10000 + (process.pid % 4000) * 10
 /** Starts a driver, and a browser by it, and gives what can be done with it. */
@@ -590,8 +629,7 @@ async function open(driver, port, wants) {
   const gone = new Promise((_, lost) => running.on('error', lost))
   gone.catch(() => {})
   const ask = async (method, path, body) => {
-    const response = await fetch(`http://localhost:${here}${path}`, { method, signal: AbortSignal.timeout(120_000), ...(body && { body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }) })
-    const { value } = await response.json()
+    const { value } = JSON.parse(await told(here, method, path, body && JSON.stringify(body)))
     if (value?.error) throw new Error(`${path.split('/').slice(3).join('/')}: ${value.error}: ${String(value.message).slice(0, 400)}`)
     return value
   }
