@@ -939,9 +939,10 @@ async function phone(version, model) {
         })
       }, 5000)
       try {
-        // (GitHub's Macs can be too busy with a phone just started for it to open its first page: it is asked again.)
+        // (GitHub's Macs can be too busy with a phone just started for it to open its first page: it is asked again, but
+        // not until the machine's time is up, which takes the log with it.)
         let probe
-        for (let go = 1; !probe && go <= 5; go++) {
+        while (!probe && age() < 600) {
           await visit(slowly, '/probe')
           probe = await until(() => true, 60_000)
         }
