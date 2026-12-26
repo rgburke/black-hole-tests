@@ -520,29 +520,6 @@ async function sees(b) {
   return light.filter((one) => one > 0.5).length > 0.01 * light.length
 }
 
-/**
- * A Mac's Safari that draws no page's words, brought round if it can be: what
- * was done, and whether it helped, goes in the log. Gives whether it draws them.
- */
-async function broughtRound(b) {
-  const did = async (what, how) => {
-    try {
-      await how()
-      const well = await sees(b)
-      console.log(`safari shows no page's words; ${what}: ${well ? 'it does now' : 'still none'}`)
-      return well
-    } catch (error) {
-      console.log(`safari shows no page's words; ${what}: ${error.message}`)
-      return false
-    }
-  }
-  return (
-    (await did('left for 15 seconds', () => wait(15_000))) ||
-    (await did('its window made another size', () => b.size(WIDTH - 200, HEIGHT - 100).then(() => b.size(WIDTH, HEIGHT)))) ||
-    (await did('put away and brought back', () => b.hide(3000))) ||
-    (await did('its GPU process ended', () => (execFileSync('pkill', ['-f', 'com.apple.WebKit.GPU']), wait(3000))))
-  )
-}
 /** What a Mac's own log has against Safari since then. */
 function complaints(since) {
   try {
@@ -776,14 +753,18 @@ async function drive(which, plain) {
       console.log(`\n== ${which} ${b.capabilities.browserVersion}, ${process.platform} ${process.arch}${flags.length ? `, with ${JSON.stringify(flags)}` : ''}`)
       if (b.safe) await b.size(WIDTH, HEIGHT)
       if (which === 'safari') {
+        // (On 26 December GitHub's Macs refused it the memory that it draws any page into, its own drawing process not
+        // running. Waiting, another size, and a new window didn't help; this has it use that process, or not.)
         const began = Date.now()
-        for (let i = 0; i < 2 && !(await sees(b)) && !(await broughtRound(b)); i++) {
-          if (!i) complaints(began)
+        for (const use of ['true', 'false']) {
+          if (await sees(b)) break
+          if (use === 'true') complaints(began)
+          console.log(`safari shows no page's words; its processes: ${execFileSync('sh', ['-c', 'ps -Ao comm= | grep -o "com.apple.WebKit[A-Za-z.]*$" | sort | uniq -c | tr -s " " | tr "\\n" ","'], { encoding: 'utf8' })}`)
           await b.close()
-          execFileSync('sh', ['-c', 'pkill -x Safari; pkill -f com.apple.WebKit; sleep 10'])
+          execFileSync('sh', ['-c', `pkill -x Safari; pkill -f com.apple.WebKit; defaults write -g WebKitDebugUseGPUProcessForDOMRenderingEnabled -bool ${use}; sleep 5`])
           b = await open(driver, port, { browserName: name, ...options(flags) })
-          console.log('safari shows no page\'s words; another opened')
           await b.size(WIDTH, HEIGHT)
+          console.log(`another opened, its drawing process ${use === 'true' ? 'asked for' : 'declined'}: ${(await sees(b)) ? 'it shows them' : 'still none'}`)
         }
       }
       const ran = await look(which, b, plain)
