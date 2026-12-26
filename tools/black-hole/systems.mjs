@@ -934,6 +934,8 @@ async function phone(version, model) {
    */
   async function aged() {
     const [first, second, last] = given.ages.split(',').map(Number)
+    /** Sent to an address, which it may be too slow to say it has opened: how often it did is counted by the server. */
+    const slowly = { ...itsOwn, go: (url) => itsOwn.go(url).catch((error) => console.log(`  at ${age().toFixed(0)} s, slow to open a page: ${error.message.split('\n')[0]}`)) }
     const comes = (then) => wait(Math.max(0, 1000 * (then - age())))
     for (const [turn, which] of given.order.split(',').entries()) {
       const what = which === 'hole' ? 'with the hole' : 'without its script'
@@ -952,8 +954,13 @@ async function phone(version, model) {
         })
       }, 5000)
       try {
-        await visit(itsOwn, '/probe')
-        const probe = await until(() => true, 60_000)
+        // (GitHub's Macs can be too busy with a phone just started for it to open its first page: it is asked again.)
+        let probe
+        for (let go = 1; !probe && go <= 5; go++) {
+          await visit(slowly, '/probe')
+          probe = await until(() => true, 60_000)
+        }
+        if (!probe) throw new Error('it opens no page at all')
         without = which === 'hole' ? '' : 'scripts'
         console.log(`${name}, ${what}, from ${age().toFixed(0)} s: ${JSON.stringify(probe)}`)
         software = SOFTWARE.test(probe?.renderer)
@@ -962,7 +969,7 @@ async function phone(version, model) {
         if (late) console.log(`${name}, ${what}: ready ${late} s late, so opened as much later`)
         for (const [from, to] of [[first + late, second + late], [second + late, last + late]]) {
           await comes(from)
-          await visit(itsOwn, '/')
+          await visit(slowly, '/')
           await comes(to)
           const said = asked.filter(([, one]) => one === '/heard').map(([when]) => age(when))
           const silent = [...said, to].map((when, i) => [when - (said[i - 1] ?? from), when]).toSorted(([a], [b]) => b - a)[0]
