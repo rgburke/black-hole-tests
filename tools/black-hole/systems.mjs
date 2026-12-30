@@ -22,10 +22,7 @@
  *
  * "plain firefox" is only the first of those visits, and --only built,drawn,hobbled,used
  * only those named. --again 6 makes that many more, of a quarter of a minute, for
- * what goes wrong only now and then. --only aged is for a phone, and is asked for
- * by name: the page with its hole and the page without its script, each on the
- * phone as new and at the same ages, to tell the phone's own faults from the
- * hole's, in the order that --order gives them, as a phone is busiest when new.
+ * what goes wrong only now and then.
  * Safari takes every address the page has to https, the machine's own too, so to
  * see the page as it is built it needs --certificate, a folder with one that it
  * trusts, for localhost: cert.pem, key.pem and the ca.pem that vouches for them.
@@ -37,7 +34,7 @@
  * to each piece.
  */
 /* oxlint-disable no-await-in-loop -- a page at a time, and a poll at a time, on purpose */
-import { execFile, execFileSync, spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { createServer, request } from 'node:http'
 import { createServer as createSafeServer } from 'node:https'
@@ -46,7 +43,7 @@ import { extname, join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { lessSky, looks, pixels } from '../../scripts/look.mjs'
 
-const given = { browsers: 'chrome', seconds: '30', size: '1600x900', scale: '', dist: 'dist', certificate: '', also: '', only: '', again: '0', ages: '100,157,207', order: 'hole,none' }
+const given = { browsers: 'chrome', seconds: '30', size: '1600x900', scale: '', dist: 'dist', certificate: '', also: '', only: '', again: '0' }
 for (let i = 2; i < process.argv.length; i += 2) given[process.argv[i].slice(2)] = process.argv[i + 1]
 const SECONDS = Number(given.seconds)
 const [WIDTH, HEIGHT] = given.size.split('x').map(Number)
@@ -784,21 +781,17 @@ async function phone(version, model) {
   if (!udid) throw new Error(`no such simulator, only ${all.map((one) => `${one.os} ${one.name}`).join(', ')}`)
   const name = `${model}, iOS ${version}`
   console.log(`\n== ${name}`)
-  let began, told, listening
-  const age = (at = Date.now()) => (at - began) / 1000
-  const start = () => {
-    began = Date.now()
-    run('boot', udid)
-    run('bootstatus', udid, '-b')
-    console.log(`started in ${Math.round(age())} s`)
-    if (given.certificate) run('keychain', udid, 'add-root-cert', join(given.certificate, 'ca.pem'))
-    // What Safari and WebKit say on it meanwhile of a page that is given up.
-    const mine = (told = [])
-    listening = spawn('xcrun', ['simctl', 'spawn', udid, 'log', 'stream', '--style', 'compact', '--predicate', `subsystem != "com.apple.UIKit" AND (process == "MobileSafari" OR process BEGINSWITH "com.apple.WebKit" OR (process == "runningboardd" AND eventMessage CONTAINS "WebKit")) AND (${['terminat', 'crash', 'memory limit', 'memory pressure', 'jetsam', 'unresponsive', 'reload', 'exceeded'].map((word) => `eventMessage CONTAINS[c] "${word}"`).join(' OR ')})`], { stdio: ['ignore', 'pipe', 'ignore'] })
-    listening.on('error', () => {})
-    createInterface({ input: listening.stdout }).on('line', (line) => mine.push(`at ${age().toFixed(0)} s: ${line}`))
-  }
-  start()
+  const began = Date.now()
+  const age = () => (Date.now() - began) / 1000
+  run('boot', udid)
+  run('bootstatus', udid, '-b')
+  console.log(`started in ${Math.round(age())} s`)
+  if (given.certificate) run('keychain', udid, 'add-root-cert', join(given.certificate, 'ca.pem'))
+  // What Safari and WebKit say on it meanwhile of a page that is given up.
+  const told = []
+  const listening = spawn('xcrun', ['simctl', 'spawn', udid, 'log', 'stream', '--style', 'compact', '--predicate', `subsystem != "com.apple.UIKit" AND (process == "MobileSafari" OR process BEGINSWITH "com.apple.WebKit" OR (process == "runningboardd" AND eventMessage CONTAINS "WebKit")) AND (${['terminat', 'crash', 'memory limit', 'memory pressure', 'jetsam', 'unresponsive', 'reload', 'exceeded'].map((word) => `eventMessage CONTAINS[c] "${word}"`).join(' OR ')})`], { stdio: ['ignore', 'pipe', 'ignore'] })
+  listening.on('error', () => {})
+  createInterface({ input: listening.stdout }).on('line', (line) => told.push(`at ${age().toFixed(0)} s: ${line}`))
   /** That, and what the Mac reports of anything that crashed. */
   const aftermath = () => {
     for (const line of [...told.slice(0, 150), ...told.slice(150).slice(-150)]) console.log(`  its log: ${line.slice(0, 330)}`)
@@ -853,15 +846,6 @@ async function phone(version, model) {
     },
   }
   const itsOwn = { ...itself, said: () => [], go: async (url) => void run('openurl', udid, url) }
-  if (given.only.split(',').includes('aged')) {
-    try {
-      return await aged()
-    } finally {
-      // (Left running, it would keep the machine, and the bill, until its time is up.)
-      listening.kill()
-      run('shutdown', udid)
-    }
-  }
   let b
   const wants = { browserName: 'safari', platformName: 'iOS', 'safari:useSimulator': true }
   for (const [how, more, before] of [
@@ -909,76 +893,6 @@ async function phone(version, model) {
     try {
       execFileSync('osascript', ['-e', 'quit application "Simulator"'], { timeout: 20_000, stdio: 'ignore' })
     } catch {}
-  }
-
-  /**
-   * The page as the phone ages, and then, on the same phone as new, the page
-   * without its script at the same ages, or the other way round (--order): each
-   * opened twice. What befalls both is the phone's doing, or the Mac's, whose own
-   * state is noted every five seconds.
-   */
-  async function aged() {
-    const [first, second, last] = given.ages.split(',').map(Number)
-    /** Sent to an address, which it may be too slow to say it has opened: how often it did is counted by the server. */
-    const slowly = { ...itsOwn, go: (url) => itsOwn.go(url).catch((error) => console.log(`  at ${age().toFixed(0)} s, slow to open a page: ${error.message.split('\n')[0]}`)) }
-    const comes = (then) => wait(Math.max(0, 1000 * (then - age())))
-    for (const [turn, which] of given.order.split(',').entries()) {
-      const what = which === 'hole' ? 'with the hole' : 'without its script'
-      if (turn) {
-        listening.kill()
-        run('shutdown', udid)
-        run('erase', udid)
-        start()
-      }
-      const noted = []
-      const note = setInterval(() => {
-        const at = Date.now()
-        execFile('sh', ['-c', 'ps -Ao pcpu=,comm= -r | head -4; sysctl -n vm.loadavg vm.swapusage kern.memorystatus_vm_pressure_level; memory_pressure -Q | tail -1'], { timeout: 60_000 }, (error, said) => {
-          const [a, b, c, d, load, swap, pressure, free] = String(said).trim().split('\n').map((line) => line.trim().replace(/\s+/g, ' '))
-          noted.push(`at ${age(at).toFixed(0)} s, told in ${Date.now() - at} ms: load ${load}; swap ${swap?.match(/used = (\S+)/)?.[1]}, pressure ${pressure}, ${free?.match(/\d+%/)?.[0]} free; ${[a, b, c, d].map((line) => line?.replace(/ \S.*\//, ' ')).join(', ')}`)
-        })
-      }, 5000)
-      try {
-        // (GitHub's Macs can be too busy with a phone just started for it to open its first page: it is asked again, but
-        // not until the machine's time is up, which takes the log with it.)
-        let probe
-        while (!probe && age() < 600) {
-          await visit(slowly, '/probe')
-          probe = await until(() => true, 60_000)
-        }
-        if (!probe) throw new Error('it opens no page at all')
-        without = which === 'hole' ? '' : 'scripts'
-        console.log(`${name}, ${what}, from ${age().toFixed(0)} s: ${JSON.stringify(probe)}`)
-        software = SOFTWARE.test(probe?.renderer)
-        // (A Mac with too much to do may take longer to start the phone than the first of these: they are all as much later then.)
-        const late = Math.max(0, Math.ceil(age()) - first)
-        if (late) console.log(`${name}, ${what}: ready ${late} s late, so opened as much later`)
-        for (const [from, to] of [[first + late, second + late], [second + late, last + late]]) {
-          await comes(from)
-          await visit(slowly, '/')
-          await comes(to)
-          const said = asked.filter(([, one]) => one === '/heard').map(([when]) => age(when))
-          const silent = [...said, to].map((when, i) => [when - (said[i - 1] ?? from), when]).toSorted(([a], [b]) => b - a)[0]
-          console.log(`${name}, ${what}, opened at ${from} s: loaded ${loads} times: ${tabs(age)}; ${heard?.drawing ? 'draws' : 'NOT DRAWN'}, ${heard?.shown}; silent for ${silent?.[0].toFixed(1)} s at most, until ${silent?.[1].toFixed(1)}\n  ${heard?.second.map(([n]) => n).join(' ')} frames a second, worst gap ${Math.max(0, ...(heard?.second ?? []).map(([, gap]) => gap))} ms; contexts lost ${heard?.lost}; ${heard?.errors.join('; ')}\n  ${itself.memory()}`)
-          if (loads !== 1) fails(`${name}, ${what}, opened at ${from} s: loaded ${loads} times`)
-          if (Boolean(heard?.drawing) !== (which === 'hole')) fails(`${name}, ${what}, opened at ${from} s: ${heard?.drawing ? '' : 'not '}drawn`)
-          run('io', udid, 'screenshot', '--type=png', join(tmpdir(), 'picture.png'))
-          picture(`${name}-${what}-${from}s`.replaceAll(/\W+/g, '-'), smaller('', 'png'))
-        }
-      } finally {
-        without = ''
-        clearInterval(note)
-        for (const line of noted) console.log(`  the Mac ${line}`)
-        aftermath()
-      }
-    }
-    // (While it is there: a finger, which finds out whether this Xcode has a Simulator.)
-    const corner = await starts().catch((error) => console.log(`where the page starts couldn't be found: ${error.message}`))
-    await visit(itsOwn, '/')
-    await until((x) => x.first, 45_000)
-    await touched(name, itsOwn, corner).catch((error) => console.log(`${name}, touched: couldn't be tried: ${error.message}`))
-    for (const [label, image] of pictures.splice(0)) picture(label, image)
-    return true
   }
 
   /** Left for another app, for longer than the ten seconds after which it lets go of what memory it can, and come back to. */

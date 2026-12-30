@@ -9,7 +9,7 @@ on:
       machines:
         description: Which machines
         type: choice
-        options: [mac, mac-webkit, mac-27, mac-15, iphone, iphone-18, ipad, iphone-27, iphone-27-aged, windows, all]
+        options: [mac, mac-webkit, mac-27, mac-15, iphone, iphone-18, ipad, iphone-27, windows, all]
         required: true
       live:
         description: Look at the live site as well
