@@ -26,7 +26,7 @@ import { looks } from '../../scripts/look.mjs'
 const [, , PLAYWRIGHT, CERTIFICATE, DIST = 'dist'] = process.argv
 const playwright = createRequire(join(resolve(PLAYWRIGHT), 'x.js'))('playwright')
 const { directives, headerOnly } = JSON.parse(readFileSync('csp.json', 'utf8'))
-const TYPES = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.jpg': 'image/jpeg' }
+const TYPES = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.png': 'image/png', '.avif': 'image/avif', '.ico': 'image/x-icon', '.jpg': 'image/jpeg' }
 
 const server = createServer({ key: readFileSync(join(CERTIFICATE, 'key.pem')), cert: readFileSync(join(CERTIFICATE, 'cert.pem')) }, (request, response) => {
   const path = new URL(request.url, 'http://x').pathname
@@ -39,7 +39,7 @@ const origin = `https://localhost:${server.address().port}/`
 
 /** Whether the renderer has the background, and has given its canvas a size. */
 const drawing = () => {
-  const canvas = document.querySelector('.aurora--webgl .aurora__canvas')
+  const canvas = document.querySelector('.hole')
   return Boolean(canvas) && `${canvas.width}x${canvas.height}` !== '300x150'
 }
 /** Run before the page's own script, for one that is to do without WebGL. */
@@ -52,7 +52,7 @@ const refuse = () => {
 /** Takes the GPU away. */
 const lose = () => {
   document.addEventListener('webglcontextlost', () => (window.lost = true), true)
-  document.querySelector('.aurora__canvas').getContext('webgl2').getExtension('WEBGL_lose_context').loseContext()
+  document.querySelector('.hole').getContext('webgl2').getExtension('WEBGL_lose_context').loseContext()
 }
 const frames = () =>
   new Promise((done) => {
@@ -70,12 +70,12 @@ let failed = false
 const browser = await playwright.webkit.launch({ headless: false })
 console.log(`WebKit ${browser.version()}, ${process.platform} ${process.arch}`)
 // (Seconds before it is looked at. A GPU lost sooner than ten after the first frame the hole takes for its own doing, and stays away.)
-/** @type {[string, object, 'hole' | 'aurora' | 'stars', number, (() => void)?][]} */
+/** @type {[string, object, 'hole' | 'picture' | 'stars', number, (() => void)?][]} */
 const visits = [
   ['desktop', { ...DESKTOP, ...MOVING }, 'hole', 25],
   ['desktop, less motion asked for', { ...DESKTOP, reducedMotion: 'reduce' }, 'hole', 12],
   ['phone', { ...PHONE, ...MOVING }, 'hole', 25],
-  ['phone, without WebGL', { ...PHONE, ...MOVING }, 'aurora', 3, refuse],
+  ['phone, without WebGL', { ...PHONE, ...MOVING }, 'picture', 3, refuse],
   ['desktop, without scripts', { ...DESKTOP, javaScriptEnabled: false }, 'stars', 3],
 ]
 for (const [name, options, background, seconds, before] of visits) {

@@ -44,19 +44,20 @@ export function lessSky() {
  */
 const lie = (n) => {
   const { clientWidth, clientHeight } = document.documentElement
-  const things = [...document.querySelectorAll('.hero__wordmark, .hero__tagline, .card__icon, .card__label, .card__detail')]
+  const things = [...document.querySelectorAll('.hero__wordmark, .hero__tagline, .link__icon, .link__label, .link__detail')]
   if (n < 0) scrollTo(0, 0)
   else things[n]?.scrollIntoView({ block: 'center', behavior: 'instant' })
   return JSON.stringify({
     screen: [0, 0, clientWidth, clientHeight],
     across: innerWidth,
+    over: document.documentElement.scrollWidth - clientWidth,
     things: things.map((thing) => {
       const text = document.createRange()
       text.selectNodeContents(thing)
-      const { left, top, right, bottom } = (thing.matches('.hero__tagline, .card__label, .card__detail') ? text : thing).getBoundingClientRect()
+      const { left, top, right, bottom } = (thing.matches('.hero__tagline, .link__label, .link__detail') ? text : thing).getBoundingClientRect()
       const link = thing.closest('a')
       return {
-        what: `${link ? `${link.querySelector('.card__label')?.textContent}'s` : 'the'} ${thing.getAttribute('class').split('__')[1]}`,
+        what: `${link ? `${link.querySelector('.link__label')?.textContent}'s` : 'the'} ${thing.getAttribute('class').split('__')[1]}`,
         box: [left, top, right, bottom],
         // (A browser draws a sign of its own where a picture hasn't come.)
         there: thing.naturalWidth !== 0,
@@ -64,7 +65,7 @@ const lie = (n) => {
         leads: !link || document.elementFromPoint((left + right) / 2, (top + bottom) / 2)?.closest('a') === link,
       }
     }),
-    front: [...document.querySelectorAll('.hero, .card, .controls')].map((e) => {
+    front: [...document.querySelectorAll('.hero, .link, .controls')].map((e) => {
       const { left, top, right, bottom } = e.getBoundingClientRect()
       return [left, top, right, bottom]
     }),
@@ -107,11 +108,11 @@ export function pixels(base64) {
 
 /**
  * How much of the background has light in it, at the least, by what it should
- * be. The aurora has never less than 6%, wherever its clocks stand, and 17% as a
- * rule; the hole about 3%, in so small a window; and its opening stars, alone,
- * 0.06% there and 0.15% on a screen of any size.
+ * be: the picture of the hole about a third, the hole itself about 3%, in so small
+ * a window; and its opening stars, alone, 0.06% there and 0.15% on a screen of
+ * any size.
  */
-const LIGHT = { aurora: 0.02, hole: 0.005, stars: 0.0003 }
+const LIGHT = { picture: 0.1, hole: 0.005, stars: 0.0003 }
 /** How many words and marks a page has: the name, the line under it, and three for each link. */
 const THINGS = 11
 
@@ -127,7 +128,7 @@ async function amiss(page, background) {
   const faults = []
   for (let n = -1; n < THINGS; n++) {
     if (found.has(n)) continue
-    const { screen, across, things, front } = JSON.parse((await page.ask(lie, n)) ?? '{"things":[]}')
+    const { screen, across, over, things, front } = JSON.parse((await page.ask(lie, n)) ?? '{"things":[]}')
     if (things.length !== THINGS) return [`it has ${things.length} words and marks, not ${THINGS}`]
     const { width, height, light } = pixels(await page.shoot())
     const sharp = width / across // pixels to each of the page's
@@ -140,6 +141,7 @@ async function amiss(page, background) {
       return all
     }
     if (n < 0) {
+      if (over > 0) faults.push(`it scrolls sideways, by ${over} pixels`)
       const behind = lights(screen, front.map(within)).toSorted((a, b) => a - b)
       const middling = behind[behind.length >> 1]
       const lit = behind.filter((v) => v > middling + 0.01).length / behind.length

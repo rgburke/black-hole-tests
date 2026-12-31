@@ -5,7 +5,7 @@
  * each it opens the page
  *
  * - as it is built, under the policy CloudFront sends, which should show the
- *   hole, or its still to whoever asks for less motion, or the aurora's layers
+ *   hole, or its still to whoever asks for less motion, or a picture of it
  *   where there is no GPU;
  * - watched, twice, with the hole drawn whether or not it would be: how soon it
  *   draws, how fast, how long its longest piece of work keeps the GPU, whether
@@ -49,7 +49,7 @@ const SECONDS = Number(given.seconds)
 const [WIDTH, HEIGHT] = given.size.split('x').map(Number)
 const { directives, headerOnly } = JSON.parse(readFileSync('csp.json', 'utf8'))
 const SOFTWARE = /swiftshader|llvmpipe|softpipe|basic render|warp/i
-const TYPES = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.ico': 'image/x-icon' }
+const TYPES = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.png': 'image/png', '.avif': 'image/avif', '.jpg': 'image/jpeg', '.ico': 'image/x-icon' }
 const wait = (ms) => new Promise((later) => setTimeout(later, ms))
 
 /**
@@ -103,7 +103,7 @@ function watch(software, without) {
   const media = window.matchMedia.bind(window)
   window.matchMedia = (query) => media(/reduced-motion/.test(query) ? (/no-preference/.test(query) ? 'all' : 'not all') : query)
   const hole = () => {
-    const canvas = document.querySelector('.aurora--webgl .aurora__canvas')
+    const canvas = document.querySelector('.hole')
     return canvas && `${canvas.width}x${canvas.height}` !== '300x150' ? canvas : null
   }
   // A CPU that draws one frame after another has no time left for its browser's
@@ -289,11 +289,11 @@ const say = (name, h) => {
   console.log(`${name}: ${h.drawing ? 'draws' : 'NOT DRAWN'}, first at ${h.first} ms${pace}\n  longest piece of work, ms: ${h.painting} painting, ${h.running} running; contexts lost ${h.lost}; ${h.shown}, hidden ${h.hid} times${h.errors.length ? `\n  WRONG: ${h.errors.join('\n  ')}` : ''}\n  ${h.stats.replaceAll('\n', '\n  ')}`)
 }
 
-/** What a page shows. (A canvas is 300x150 until it is used, and the layers are hidden until the script has decided.) */
+/** What a page shows. (A canvas is 300x150 until it is used.) */
 const showing = () => {
-  const canvas = document.querySelector('.aurora--webgl .aurora__canvas')
+  const canvas = document.querySelector('.hole')
   if (canvas && `${canvas.width}x${canvas.height}` !== '300x150') return document.documentElement.classList.contains('paused') ? 'the still' : 'the hole'
-  return document.querySelector('.aurora')?.hidden === false ? 'the layers' : 'no background yet'
+  return document.documentElement.classList.contains('undrawn') ? 'the picture' : 'no background yet'
 }
 /** Puts a white square in the page's top left corner, or takes it away. */
 const mark = (on) => {
@@ -324,7 +324,7 @@ function cornerIn(png, across) {
 }
 /** A place on the background with room to drag to its right, or null. */
 const bare = () => {
-  const clear = (x, y) => !document.elementFromPoint(x, y)?.closest('.hero, .link-grid, .controls')
+  const clear = (x, y) => !document.elementFromPoint(x, y)?.closest('.hero, .links, .controls')
   for (let y = innerHeight - 30; y > 30; y -= 20) for (let x = 20; x < innerWidth - 150; x += 20) if (clear(x, y) && clear(x + 120, y)) return JSON.stringify([x, y])
   return null
 }
@@ -358,7 +358,7 @@ const pictures = []
 
 /** The page as it is built, or as it is live: is it what someone with this machine should see? */
 async function untouched(name, b, site, probe) {
-  const should = !probe?.renderer || SOFTWARE.test(probe.renderer) ? 'the layers' : probe.reduced ? 'the still' : 'the hole'
+  const should = !probe?.renderer || SOFTWARE.test(probe.renderer) ? 'the picture' : probe.reduced ? 'the still' : 'the hole'
   const label = `${name}, ${site === given.also ? 'live' : 'as built'}`
   watched = false
   missing.length = 0
@@ -370,7 +370,7 @@ async function untouched(name, b, site, probe) {
   // (It may yet think better of it.)
   await wait(3000)
   const shows = await b.ask(showing)
-  const faults = await looks(b, should === 'the layers' ? 'aurora' : 'hole')
+  const faults = await looks(b, should === 'the picture' ? 'picture' : 'hole')
   if (shows !== should) faults.unshift(`shows ${shows}, not ${should}`)
   faults.push(...(await b.said()), ...missing.map((path) => `${path} isn't there`))
   pictures.push([label.replaceAll(/\W+/g, '-'), await b.picture()])
@@ -424,17 +424,17 @@ async function again(name, b) {
 
 /** Without what it needs: do its words still stand, over whatever it has left? (That it says so in the console is as it should be.) */
 async function hobbled(name, b) {
-  for (const [what, background] of [['WebGL 2', 'aurora'], ['a shader', 'aurora'], ['scripts', 'stars']]) {
+  for (const [what, background] of [['WebGL 2', 'picture'], ['a shader', 'picture'], ['scripts', 'stars']]) {
     without = what
     await visit(b, '/')
-    const should = background === 'aurora' ? 'the layers' : 'no background yet'
+    const should = background === 'picture' ? 'the picture' : 'no background yet'
     await comesTo(b, should, 20_000)
     await wait(1500)
     const shows = await b.ask(showing)
     const faults = await looks(b, background)
     if (shows !== should) faults.unshift(`shows ${shows}`)
     const label = `${name}, ${what === 'a shader' ? "with a shader that won't compile" : `without ${what}`}`
-    console.log(`${label}: ${faults.length ? `WRONG: ${faults.map((fault) => fails(`${label}: ${fault}`)).join('\n  ')}` : `its words and links over ${background === 'aurora' ? 'the layers' : 'the stars'}`}`)
+    console.log(`${label}: ${faults.length ? `WRONG: ${faults.map((fault) => fails(`${label}: ${fault}`)).join('\n  ')}` : `its words and links over ${background === 'picture' ? 'the picture' : 'the stars'}`}`)
     pictures.push([label.replaceAll(/\W+/g, '-'), await b.picture()])
   }
   without = ''
